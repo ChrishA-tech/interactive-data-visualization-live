@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GB Carbon Intensity - Interactive Data Visualization</title>
+<meta name="description" content="Live Great Britain electricity carbon intensity, forecast against actual, with the current generation mix. Data fetched at runtime from the Carbon Intensity API.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="hero">
+  <p class="eyebrow">Live grid data - Great Britain</p>
+  <h1>How clean is Britain's electricity, right now?</h1>
+  <p class="lede">Carbon intensity in grams of CO<sub>2</sub> per kilowatt-hour, forecast against actual, with the generation mix behind it. Every number on this page is fetched live when you load it. If the feed fails, the page says so instead of showing made-up data.</p>
+  <p class="source-line" id="source-line">Source: <a href="https://api.carbonintensity.org.uk" rel="noopener">api.carbonintensity.org.uk</a> (National Energy System Operator). Waiting for first fetch.</p>
+</header>
+
+<main>
+  <div id="error-banner" class="error-banner" role="alert" hidden>
+    <strong>Live data could not be loaded.</strong>
+    <span id="error-detail"></span>
+    No cached or sample data is shown in its place.
+    <button type="button" id="retry-button">Retry</button>
+  </div>
+
+  <section class="kpis" aria-label="Headline figures">
+    <article class="card kpi">
+      <h2>Current intensity</h2>
+      <p class="kpi-value"><span id="kpi-current">-</span><span class="unit"> gCO<sub>2</sub>/kWh</span></p>
+      <p class="kpi-note" id="kpi-current-note">Loading live value.</p>
+    </article>
+    <article class="card kpi">
+      <h2>Renewable share now</h2>
+      <p class="kpi-value"><span id="kpi-renewable">-</span><span class="unit"> %</span></p>
+      <p class="kpi-note">Wind, solar, hydro and biomass in the current generation mix.</p>
+    </article>
+    <article class="card kpi">
+      <h2>Forecast error (selected range)</h2>
+      <p class="kpi-value"><span id="kpi-mae">-</span><span class="unit"> gCO<sub>2</sub>/kWh</span></p>
+      <p class="kpi-note" id="kpi-mae-note">Mean absolute error where actuals exist.</p>
+    </article>
+    <article class="card kpi">
+      <h2>Cleanest 2-hour window</h2>
+      <p class="kpi-value small" id="kpi-window">-</p>
+      <p class="kpi-note" id="kpi-window-note">Lowest mean forecast across four consecutive half-hours.</p>
+    </article>
+  </section>
+
+  <section class="card chart-card" aria-labelledby="chart-heading">
+    <div class="chart-head">
+      <div>
+        <h2 id="chart-heading">Forecast against actual</h2>
+        <p class="chart-sub" id="chart-sub">Half-hourly carbon intensity. Actuals appear once a period has been measured; future periods have forecast only.</p>
+      </div>
+      <div class="controls">
+        <fieldset>
+          <legend>Range</legend>
+          <div class="segmented" id="range-controls">
+            <button type="button" data-range="today" aria-pressed="true">Today</button>
+            <button type="button" data-range="last24" aria-pressed="false">Last 24h</button>
+            <button type="button" data-range="last7d" aria-pressed="false">Last 7 days</button>
+            <button type="button" data-range="tomorrow" aria-pressed="false">Tomorrow</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Series</legend>
+          <div class="segmented" id="series-controls">
+            <button type="button" data-series="both" aria-pressed="true">Both</button>
+            <button type="button" data-series="forecast" aria-pressed="false">Forecast</button>
+            <button type="button" data-series="actual" aria-pressed="false">Actual</button>
+          </div>
+        </fieldset>
+        <button type="button" id="refresh-button" class="refresh">Refresh live data</button>
+      </div>
+    </div>
+
+    <div class="legend" aria-hidden="true">
+      <span class="swatch forecast"></span> Forecast
+      <span class="swatch actual"></span> Actual
+      <span class="legend-note">Hover, tap, or use the scrubber below to inspect a period.</span>
+    </div>
+
+    <div id="chart-wrap" class="chart-wrap">
+      <p class="chart-status" id="chart-status" role="status">Loading live data.</p>
+      <svg id="chart" role="img" aria-label="Line chart of forecast and actual carbon intensity for the selected range" preserveAspectRatio="none"></svg>
+      <div id="tooltip" class="tooltip" hidden></div>
+    </div>
+
+    <label class="scrubber-label" for="scrubber">Inspect a half-hour period (keyboard accessible)</label>
+    <input type="range" id="scrubber" min="0" max="0" step="1" value="0" disabled>
+    <p class="readout" id="readout" aria-live="polite">No period selected yet.</p>
+
+    <details class="data-table-details">
+      <summary>View the plotted data as a table</summary>
+      <div class="table-scroll">
+        <table id="data-table">
+          <thead><tr><th scope="col">Period start (UTC)</th><th scope="col">Forecast</th><th scope="col">Actual</th><th scope="col">Index</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section class="card mix-card" aria-labelledby="mix-heading">
+    <h2 id="mix-heading">Generation mix right now</h2>
+    <p class="chart-sub" id="mix-sub">Share of generation by fuel for the current half-hour, largest first.</p>
+    <div id="mix-bars" class="mix-bars"><p class="chart-status">Loading live generation mix.</p></div>
+  </section>
+
+  <section class="card notes" aria-labelledby="notes-heading">
+    <h2 id="notes-heading">How to read this, and what can go wrong</h2>
+    <ul>
+      <li><strong>Forecast is not a promise.</strong> The gap between the two lines is real forecast error. The headline error figure is the mean absolute error across periods in the selected range that already have an actual.</li>
+      <li><strong>Future periods have no actual.</strong> The API returns <code>null</code> for actual intensity until a period is measured, so the actual line stops where measurement stops. It is never filled in.</li>
+      <li><strong>Two endpoints can disagree briefly.</strong> The current-period endpoint can report an actual for the running half-hour while the day endpoint still shows <code>null</code> for the same period. This page shows each endpoint as returned and labels which is which.</li>
+      <li><strong>Failure is loud.</strong> A timeout, HTTP error, malformed response or empty series clears the chart and shows an error banner with a retry button. There is no sample-data fallback.</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>Data: Carbon Intensity API, <a href="https://api.carbonintensity.org.uk" rel="noopener">api.carbonintensity.org.uk</a>. Intensity is grams of CO<sub>2</sub> emitted per kilowatt-hour of electricity consumed in Great Britain. Times in the chart are UTC as returned by the API; the readout also shows your local time.</p>
+</footer>
+
+<script src="src/data.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
